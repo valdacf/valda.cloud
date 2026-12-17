@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kostka — digitální hrací kostka | valda.cloud</title>
+<meta name="description" content="Hrací kostka v prohlížeči: ťukni nebo zatřes telefonem. Webová verze firmwaru pro desku ESP32-S3 s AMOLED displejem, zdrojový kód na GitHubu.">
+<link rel="canonical" href="https://valda.cloud/games/kostka.html">
+<meta property="og:title" content="Kostka — digitální hrací kostka | valda.cloud">
+<meta property="og:description" content="Ťukni nebo zatřes. Webová verze firmwaru pro desku ESP32-S3 s AMOLED displejem.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://valda.cloud/games/kostka.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='6' fill='%23f6eed6' stroke='%23c4b696' stroke-width='2'/%3E%3Ccircle cx='10' cy='10' r='2.6' fill='%2328201e'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%2328201e'/%3E%3Ccircle cx='22' cy='22' r='2.6' fill='%2328201e'/%3E%3C/svg%3E">
+<style>
+  :root { --gold:#ffc43c; --text:#ebebf0; --dim:#8a8f9c; --line:#23252d; --accent:#818cf8; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body {
+    min-height:100vh; background:radial-gradient(900px 600px at 50% 0%, #15162a, #05060a 70%);
+    color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; flex-direction:column; align-items:center; padding:12px 16px 48px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .stage { display:flex; flex-direction:column; align-items:center; gap:18px; margin-top:6px; }
+  .device {
+    width:min(92vw, 64vh, 520px); aspect-ratio:1; padding:clamp(10px,2.4vw,18px);
+    background:linear-gradient(145deg,#1d1f27,#0b0c10); border-radius:clamp(22px,5vw,38px);
+    box-shadow:0 0 0 1px #2c2f3a inset, 0 30px 80px rgba(0,0,0,.65), 0 0 120px rgba(99,102,241,.12);
+  }
+  canvas {
+    display:block; width:100%; height:100%; border-radius:clamp(12px,3vw,22px); background:#000;
+    touch-action:none; cursor:pointer; -webkit-tap-highlight-color:transparent;
+  }
+  canvas:focus-visible { outline:3px solid var(--accent); outline-offset:4px; }
+  .controls { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+  .controls button {
+    font:600 14px/1 system-ui,sans-serif; color:var(--text); cursor:pointer;
+    background:#15171e; border:1px solid #2c2f3a; border-radius:999px; padding:.7rem 1.1rem;
+    transition:background .15s,border-color .15s,transform .1s;
+  }
+  .controls button:hover { background:#1d2029; border-color:#454a5a; }
+  .controls button:active { transform:translateY(1px); }
+  .controls button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .controls button[aria-pressed="true"] { border-color:var(--gold); color:var(--gold); }
+  .modes { display:inline-flex; background:#15171e; border:1px solid #2c2f3a; border-radius:999px; padding:3px; }
+  .modes button { border:0; background:transparent; padding:.6rem .9rem; }
+  .modes button[aria-pressed="true"] { background:#2a2d3a; color:var(--gold); }
+  .keys { color:var(--dim); font-size:13px; text-align:center; margin:0; }
+  article { max-width:660px; margin-top:42px; border-top:1px solid var(--line); padding-top:26px; }
+  article h2 { font-size:1.45rem; margin:0 0 .6rem; letter-spacing:-.01em; }
+  article h3 { font-size:1.05rem; margin:1.6rem 0 .4rem; }
+  article p, article li { color:#c5c8d2; }
+  article ul { padding-left:1.2rem; }
+  article a { color:var(--accent); }
+  .credit { border:1px solid #2c2f3a; background:#101119; border-radius:12px; padding:.9rem 1.1rem; margin:1.4rem 0; }
+  .credit strong { color:var(--gold); }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  @media (prefers-reduced-motion: reduce) { .controls button { transition:none; } }
+</style>
+<link rel="stylesheet" href="/assets/css/game-nav.css?v=2cfef06d3421">
+</head>
+<body>
+<a class="game-home" href="/#hry">← valda.cloud <span>/ hry</span></a>
+
+<main class="stage">
+  <div class="device">
+    <canvas id="screen" width="480" height="480" tabindex="0" role="button"
+      aria-label="Hrací kostka. Ťukněte nebo stiskněte mezerník pro hod."></canvas>
+  </div>
+  <div class="controls">
+    <div class="modes" role="group" aria-label="Kostky">
+      <button type="button" data-mode="0">1×D6</button><button type="button" data-mode="1">2×D6</button
+      ><button type="button" data-mode="2">3×D6</button><button type="button" data-mode="3">D20</button>
+    </div>
+    <button type="button" id="bSound" aria-pressed="true">Zvuk</button>
+    <button type="button" id="bClear">Smazat historii</button>
+  </div>
+  <p class="keys" id="keys">Mezerník = hod · 1–4 = počet kostek · M = zvuk</p>
+  <p class="sr-only" id="status" aria-live="polite"></p>
+</main>
+
+<article>
+  <h2>Kostka do kapsy</h2>
+  <p>
+    Tohle je webová verze malého hardwarového projektu. Originál běží na desce Waveshare ESP32-S3-Touch-AMOLED-2.16:
+    čtvercový AMOLED displej 480 × 480, dotyk, akcelerometr, zvukový kodek a baterie. Na displeji se ťukne nebo se
+    deskou zatřese a kostky se kutálí.
+  </p>
+  <ul>
+    <li>Když třeseš, kostky chrastí jako v kelímku. Čím víc třeseš, tím déle se točí a výš poskakují.</li>
+    <li>Jedna až tři kostky D6 nebo D20, součet, dvojice, trojice a kritické hody s vlastním zvukem.</li>
+    <li>Všechny zvuky se syntetizují za běhu, žádné nahrávky.</li>
+    <li>Deska ukazuje stav baterie, otáčí obsah podle polohy a po chvíli nečinnosti se sama vypne.</li>
+  </ul>
+  <p>
+    Firmware je v C++ (Arduino, PlatformIO) a je volně k použití pod licencí MIT:
+    <a href="https://github.com/valdacf/gamecube">github.com/valdacf/gamecube ↗</a>
+  </p>
+  <div class="credit">
+    Celý firmware i tuhle webovou verzi hrdě napsal <strong>Claude Opus 5.5</strong> v Claude Code. Ladil přímo
+    na desce připojené přes USB: nahrával, četl sériovou linku a měřil časy jednotlivých snímků. Já jsem ťukal,
+    třásl a hlásil, co je vzhůru nohama.
+  </div>
+  <h3>Jak se z 11 snímků za sekundu stalo 80</h3>
+  <p>
+    První verze kreslila celý obraz do externí paměti PSRAM a pak ho posílala na displej. Jen smazání obrazovky trvalo
+    15 ms a přenos 60 ms. Teď se obraz kreslí po pásech 480 × 60 pixelů do rychlé interní paměti. Zatímco jedno
+    jádro procesoru kreslí další pás, druhé posílá ten hotový přes DMA na displej. Kostky kreslí vlastní jednoduchý
+    rasterizér po řádcích, takže otočení displeje nic nestojí.
+  </p>
+</article>
+
+<script>
+'use strict';
+// ---- Port logiky z firmwaru (src/main.cpp v repu valdacf/gamecube) ----
+const W = 480;
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const statusEl = document.getElementById('status');
+const coarse = matchMedia('(pointer: coarse)').matches;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function fitCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const px = Math.round(canvas.clientWidth * dpr) || W;
+  if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
+  ctx.setTransform(px / W, 0, 0, px / W, 0, 0);
+}
+
+// Barvy
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const C = {
+  bg:'#000000', ivory:'#f6eed6', edge:'#c4b696', side:'#96886c', pip:'#28201e', pipRed:'#c81828',
+  shadow:'#22201e', text:'#ebebf0', dim:'#7c808b', faint:'#3c3e46', gold:'#ffc43c', green:'#3cdc78',
+  yellow:'#fac828', red:'#f03c3c', white:'#ffffff', d20base:'#4656e6', d20dark:'#1c206e', d20light:'#8296ff',
+};
+function mix(a, b, t) {
+  t = Math.max(0, Math.min(1, t));
+  const A = hex(a), B = hex(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+
+// Stav
+const MODES = [{ n:1, sides:6, label:'1 x D6', toast:'1 kostka' }, { n:2, sides:6, label:'2 x D6', toast:'2 kostky' },
+  { n:3, sides:6, label:'3 x D6', toast:'3 kostky' }, { n:1, sides:20, label:'D20', toast:'D20' }];
+let mode = +(localStorage.getItem('kostka.mode') || 0) % 4;
+let soundOn = localStorage.getItem('kostka.sound') !== '0';
+let state = 'idle';          // idle | shaking | rolling
+let dice = [];
+let rollStart = 0, lastResult = -1e9, countToHistory = true;
+let history = [];
+let showHint = true;
+let toast = '', toastUntil = 0;
+let shakeLevel = 0, shakeEnergy = 0, shakeQuietSince = 0, shakeLock = 0;
+let battery = null;
+
+const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+const randFace = s => 1 + Math.floor(rnd() * s);
+const isD20 = () => MODES[mode].sides === 20;
+
+function layoutDice() {
+  const m = MODES[mode];
+  const slots = mode === 0 ? [[240, 190]] : mode === 1 ? [[130, 150], [350, 150]]
+    : mode === 2 ? [[88, 122], [240, 122], [392, 122]] : [[240, 230]];
+  const old = dice;
+  dice = slots.map(([x, size], i) => {
+    const prev = old[i];
+    const face = prev && prev.face <= m.sides ? prev.face : randFace(m.sides);
+    return { slotX:x, slotY:228, size, face, finalFace:face, drawX:x, drawY:228, angle:0, scale:1, height:0,
+      cupX:0, cupY:0, wobble:0, nextFlip:0, done:true };
+  });
+}
+
+// ---- Zvuk (stejné syntézy jako ve firmwaru) ----
+let audio = null, buffers = {};
+function initAudio() {
+  if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audio = new AC();
+  let ns = 22222;
+  const noise = () => { ns = (Math.imul(ns, 1664525) + 1013904223) >>> 0; return ((ns >>> 8) & 0xffff) / 32768 - 1; };
+  const P = Math.PI;
+  const gens = {
+    tick: [0.025, t => noise() * Math.exp(-t / 0.0025) * 0.55 + Math.sin(2 * P * 2600 * t) * Math.exp(-t / 0.004) * 0.45],
+    clack: [0.07, t => Math.sin(2 * P * 170 * t) * Math.exp(-t / 0.018) * 0.7 + noise() * Math.exp(-t / 0.005) * 0.6
+      + Math.sin(2 * P * 1350 * t) * Math.exp(-t / 0.008) * 0.35],
+    beep: [0.09, t => Math.sin(2 * P * 880 * t) * Math.min(1, t / 0.005) * Math.exp(-t / 0.05) * 0.5],
+    crit: [0.7, t => {
+      const notes = [523.3, 659.3, 784, 1046.5], n = Math.min(3, Math.floor(t / 0.09)), lt = t - n * 0.09;
+      const env = Math.min(1, lt / 0.004) * Math.exp(-lt / (n === 3 ? 0.25 : 0.08));
+      return (Math.sin(2 * P * notes[n] * t) + 0.3 * Math.sin(4 * P * notes[n] * t)) * env * 0.4;
+    }],
+    fail: [0.8, t => Math.sin(2 * P * (330 - 140 * t) * t) * Math.min(1, t / 0.01) * Math.exp(-t / 0.35)
+      * (0.7 + 0.3 * Math.sin(2 * P * 6 * t)) * 0.45],
+  };
+  const fs = audio.sampleRate, alpha = 1 - Math.pow(0.4, 16000 / fs);
+  for (const [name, [len, gen]] of Object.entries(gens)) {
+    const buf = audio.createBuffer(1, Math.floor(len * fs), fs), d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < d.length; i++) { lp += (gen(i / fs) - lp) * alpha; d[i] = Math.max(-1, Math.min(1, lp)) * 0.9; }
+    buffers[name] = buf;
+  }
+}
+let lastSoundAt = 0;
+function play(name, gain = 1) {
+  if (!soundOn || !audio || !buffers[name]) return;
+  const now = audio.currentTime;
+  if (name === 'tick' && now - lastSoundAt < 0.012) return;  // jako plná fronta ve firmwaru
+  lastSoundAt = now;
+  const src = audio.createBufferSource(), g = audio.createGain();
+  g.gain.value = Math.max(0, Math.min(1, gain)) * 0.8;
+  src.buffer = buffers[name];
+  src.connect(g).connect(audio.destination);
+  src.start();
+}
+
+// ---- Hod ----
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+function startRoll(energy, dirX, dirY, fromCup) {
+  energy = Math.max(0.15, Math.min(1, energy));
+  const m = MODES[mode];
+  rollStart = performance.now();
+  for (const d of dice) {
+    d.finalFace = randFace(m.sides);
+    const sym = isD20() ? 120 : 90;
+    const turns = 2 + Math.floor(energy * 7) + Math.floor(rnd() * 3);
+    d.spinTotal = turns * sym * (rnd() < 0.5 ? -1 : 1);
+    d.stepDeg = isD20() ? 40 : 90;
+    d.lastStep = 0; d.bounces = energy > 0.6 ? 3 : 2; d.lastBounce = 0;
+    d.hop = 0.35 + 0.65 * energy;
+    d.duration = (650 + 1000 * energy) * (0.88 + 0.24 * rnd()) * (reduceMotion ? 0.5 : 1);
+    if (fromCup) { d.startOffX = d.cupX; d.startOffY = d.cupY; }
+    else {
+      const spread = 40 + 90 * energy;
+      d.startOffX = dirX * spread + (rnd() - 0.5) * 40;
+      d.startOffY = dirY * spread + (rnd() - 0.5) * 40;
+    }
+    d.done = false;
+  }
+  state = 'rolling';
+  showHint = false;
+}
+
+const total = () => dice.reduce((s, d) => s + d.finalFace, 0);
+function special() {
+  if (isD20()) return dice[0].finalFace === 20 || dice[0].finalFace === 1;
+  return dice.length > 1 && dice.every(d => d.finalFace === dice[0].finalFace);
+}
+
+function finishRoll(now) {
+  state = 'idle';
+  lastResult = now;
+  const t = total(), sp = special();
+  if (countToHistory) {
+    history.unshift({ mode, total:t, special:sp });
+    history.length = Math.min(history.length, 8);
+    const faces = dice.map(d => d.finalFace).join(', ');
+    statusEl.textContent = dice.length > 1 ? `Padlo ${faces}, součet ${t}.` : `Padlo ${t}.`;
+  }
+  countToHistory = true;
+  if (isD20() && t === 20) play('crit');
+  else if (isD20() && t === 1) play('fail');
+  else if (sp) play('crit', 0.6);
+}
+
+function updateRoll(now) {
+  let allDone = true;
+  const sides = MODES[mode].sides;
+  for (const d of dice) {
+    const t = Math.max(0, Math.min(1, (now - rollStart) / d.duration));
+    const e = easeOut(t);
+    const ang = d.spinTotal * e;
+    const step = Math.floor(Math.abs(ang) / d.stepDeg);
+    if (step !== d.lastStep && t < 1) {
+      d.lastStep = step;
+      let nf; do nf = randFace(sides); while (nf === d.face);
+      d.face = nf;
+      play('tick', 0.25 + 0.6 * (1 - e));
+    }
+    const bt = t * d.bounces, bi = Math.floor(bt);
+    const h = Math.abs(Math.sin(Math.PI * bt)) * d.hop * Math.pow(1 - t, 1.3);
+    if (bi !== d.lastBounce && t < 1) { d.lastBounce = bi; play('clack', 0.9 * d.hop * (1 - t)); }
+    d.height = h; d.scale = 1 + 0.32 * h;
+    d.drawX = d.slotX + d.startOffX * (1 - e);
+    d.drawY = d.slotY + d.startOffY * (1 - e) - h * 36;
+    d.angle = t >= 1 ? 0 : (d.spinTotal - ang) * Math.PI / 180;
+    if (t >= 1 && !d.done) {
+      d.done = true; d.face = d.finalFace;
+      d.drawX = d.slotX; d.drawY = d.slotY; d.scale = 1; d.height = 0;
+      play('clack', 0.8);
+    }
+    if (!d.done) allDone = false;
+  }
+  if (allDone) finishRoll(now);
+}
+
+// ---- Chrastění v kelímku (akcelerometr telefonu nebo tažení myší) ----
+let cupTarget = { x:0, y:0 };
+function startShake(now) {
+  state = 'shaking'; shakeEnergy = 0.1; shakeQuietSince = 0; showHint = false;
+  for (const d of dice) d.nextFlip = now;
+}
+function updateShake(now, dt, endWhenQuiet) {
+  const sides = MODES[mode].sides;
+  shakeEnergy = Math.min(1, shakeEnergy + shakeLevel * dt * 0.8);
+  const lvl = Math.min(1, shakeLevel);
+  for (const d of dice) {
+    const tx = Math.max(-80, Math.min(80, cupTarget.x)) + (rnd() - 0.5) * 14 * shakeLevel;
+    const ty = Math.max(-80, Math.min(80, cupTarget.y)) + (rnd() - 0.5) * 14 * shakeLevel;
+    d.cupX += (tx - d.cupX) * 0.45; d.cupY += (ty - d.cupY) * 0.45;
+    d.wobble += ((rnd() - 0.5) * 0.9 * lvl - d.wobble) * 0.3;
+    if (now >= d.nextFlip && shakeLevel > 0.2) {
+      d.face = randFace(sides);
+      d.nextFlip = now + 60 + 140 * rnd() / Math.max(0.4, shakeLevel);
+      play('tick', 0.3 + 0.6 * Math.min(1, shakeLevel / 2));
+    }
+    d.drawX = d.slotX + d.cupX; d.drawY = d.slotY + d.cupY;
+    d.angle = d.wobble; d.scale = 1 + 0.05 * lvl; d.height = 0.15 * lvl;
+  }
+  if (!endWhenQuiet) return;
+  if (shakeLevel < 0.35) {
+    if (!shakeQuietSince) shakeQuietSince = now;
+    if (now - shakeQuietSince > 260) startRoll(0.25 + shakeEnergy * 0.75, 0, 0, true);
+  } else shakeQuietSince = 0;
+}
+
+// akcelerometr (telefon)
+let motionOn = false;
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const mag = Math.hypot(a.x, a.y, a.z) / 9.81;
+  const dev = Math.abs(mag - 1);
+  shakeLevel += (dev - shakeLevel) * (dev > shakeLevel ? 0.7 : 0.15);
+  const lin = e.acceleration;
+  if (lin && lin.x != null) cupTarget = { x:-lin.x * 7, y:lin.y * 7 };
+  const now = performance.now();
+  if (state === 'idle' && !drag && shakeLevel > 0.65 && now > shakeLock && now - lastResult > 250) startShake(now);
+}
+function enableMotion() {
+  if (motionOn || typeof DeviceMotionEvent === 'undefined') return;
+  const go = () => { motionOn = true; addEventListener('devicemotion', onMotion); };
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') go(); }).catch(() => {});
+  } else go();
+}
+
+// myš / prst: ťuknutí = hod, podržet a táhnout = třesení
+let drag = null;
+function toLogical(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x:(e.clientX - r.left) / r.width * W, y:(e.clientY - r.top) / r.height * W };
+}
+canvas.addEventListener('pointerdown', e => {
+  initAudio(); enableMotion();
+  canvas.setPointerCapture(e.pointerId);
+  const p = toLogical(e);
+  drag = { start:p, last:p, lastT:performance.now(), moved:false };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const p = toLogical(e), now = performance.now();
+  const dt = Math.max(1, now - drag.lastT);
+  const v = Math.hypot(p.x - drag.last.x, p.y - drag.last.y) / dt;  // px/ms
+  if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 14 && state === 'idle') {
+    drag.moved = true; startShake(now);
+  }
+  if (drag.moved) {
+    shakeLevel += (Math.min(3, v * 1.4) - shakeLevel) * 0.5;
+    cupTarget = { x:(p.x - drag.start.x) * 0.6, y:(p.y - drag.start.y) * 0.6 };
+  }
+  drag.last = p; drag.lastT = now;
+});
+canvas.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const now = performance.now(), d = drag;
+  drag = null;
+  if (d.moved && state === 'shaking') { startRoll(0.25 + shakeEnergy * 0.75, 0, 0, true); return; }
+  if (state !== 'idle' || now - lastResult < 250) return;
+  const p = toLogical(e);
+  const dx = 240 - p.x, dy = 228 - p.y, len = Math.max(1, Math.hypot(dx, dy));
+  startRoll(0.45 + 0.25 * rnd(), -dx / len, -dy / len, false);
+});
+canvas.addEventListener('pointercancel', () => { drag = null; });
+
+function rollFromKey() {
+  initAudio();
+  if (state === 'idle') startRoll(0.45 + 0.25 * rnd(), 0, -1, false);
+}
+
+// ---- Ovládání ----
+function showToast(s) { toast = s; toastUntil = performance.now() + 1300; }
+function setMode(m) {
+  if (state !== 'idle') return;
+  mode = m; localStorage.setItem('kostka.mode', m);
+  layoutDice(); showToast(MODES[m].toast); play('beep', 0.7); syncButtons();
+}
+function toggleSound() {
+  initAudio(); soundOn = !soundOn; localStorage.setItem('kostka.sound', soundOn ? '1' : '0');
+  showToast(soundOn ? 'zvuk zap' : 'zvuk vyp'); play('beep', 0.7); syncButtons();
+}
+function syncButtons() {
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.mode === mode)));
+  document.getElementById('bSound').setAttribute('aria-pressed', String(soundOn));
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { initAudio(); setMode(+b.dataset.mode); }));
+document.getElementById('bSound').addEventListener('click', toggleSound);
+document.getElementById('bClear').addEventListener('click', () => { history = []; showToast('historie smazana'); });
+canvas.addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); rollFromKey(); }
+});
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('button')) return;
+  if (e.key >= '1' && e.key <= '4') setMode(+e.key - 1);
+  else if (e.key === 'm' || e.key === 'M') toggleSound();
+  else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); rollFromKey(); }
+});
+if (coarse) document.getElementById('keys').textContent = 'Ťukni, nebo zatřes telefonem';
+if (navigator.getBattery) navigator.getBattery().then(b => { battery = b; }).catch(() => {});
+
+// ---- Kreslení ----
+function roundSquarePath(size, r) {
+  const h = size / 2;
+  ctx.beginPath();
+  ctx.moveTo(-h + r, -h);
+  ctx.arcTo(h, -h, h, h, r); ctx.arcTo(h, h, -h, h, r);
+  ctx.arcTo(-h, h, -h, -h, r); ctx.arcTo(-h, -h, h, -h, r);
+  ctx.closePath();
+}
+function fillRoundSquare(cx, cy, size, r, a, col) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+  roundSquarePath(size, r); ctx.fillStyle = col; ctx.fill();
+  ctx.restore();
+}
+function disc(x, y, r, col) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); }
+
+const PIPS = [[], [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+  [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
+
+function drawD6(cx, cy, size, a, face) {
+  const r = size * 0.17, edge = Math.max(3, size * 0.025);
+  fillRoundSquare(cx + edge * 0.6, cy + edge * 1.1, size, r, a, C.side);
+  fillRoundSquare(cx, cy, size, r, a, C.edge);
+  // jemný přechod po těle kostky, ať působí plastičtěji
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+  roundSquarePath(size - edge * 2, r - edge);
+  const g = ctx.createLinearGradient(-size / 2, -size / 2, size / 2, size / 2);
+  g.addColorStop(0, '#fffaea'); g.addColorStop(1, C.ivory);
+  ctx.fillStyle = g; ctx.fill();
+  const d = size * 0.26, one = face === 1, pr = size * (one ? 0.125 : 0.085);
+  for (const [px, py] of PIPS[face]) {
+    disc(px * d, py * d, pr + 1.2, C.edge);
+    disc(px * d, py * d, pr, one ? C.pipRed : C.pip);
+  }
+  ctx.restore();
+}
+
+function drawD20(cx, cy, size, a, value, glow) {
+  const R = size / 2, hx = [], hy = [], tx = [], ty = [];
+  for (let i = 0; i < 6; i++) { const g = -Math.PI / 2 + i * Math.PI / 3 + a; hx.push(cx + Math.cos(g) * R); hy.push(cy + Math.sin(g) * R); }
+  for (let i = 0; i < 3; i++) { const g = -Math.PI / 2 + i * 2 * Math.PI / 3 + a; tx.push(cx + Math.cos(g) * R * 0.56); ty.push(cy + Math.sin(g) * R * 0.56); }
+  const shade = (fx, fy, base) => {
+    const l = base + 0.35 * Math.cos(Math.atan2(fy - cy, fx - cx) + 2.3);
+    return l < 0.5 ? mix(C.d20dark, C.d20base, l * 2) : mix(C.d20base, C.d20light, (l - 0.5) * 2);
+  };
+  const tri = (pts, col) => {
+    ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); ctx.lineTo(pts[4], pts[5]); ctx.closePath();
+    ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.8; ctx.stroke();
+  };
+  const face = (pts, base) => tri(pts, shade((pts[0] + pts[2] + pts[4]) / 3, (pts[1] + pts[3] + pts[5]) / 3, base));
+  for (let i = 0; i < 3; i++) {
+    const h0 = (2 * i + 5) % 6, h1 = 2 * i, h2 = 2 * i + 1, j = (i + 1) % 3;
+    face([tx[i], ty[i], hx[h0], hy[h0], hx[h1], hy[h1]], 0.3);
+    face([tx[i], ty[i], hx[h1], hy[h1], hx[h2], hy[h2]], 0.3);
+    face([tx[i], ty[i], tx[j], ty[j], hx[h2], hy[h2]], 0.5);
+  }
+  tri([tx[0], ty[0], tx[1], ty[1], tx[2], ty[2]], mix(mix(C.d20base, C.d20light, 0.55), C.gold, glow * 0.5));
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = C.d20dark;
+  ctx.beginPath(); for (let i = 0; i <= 6; i++) ctx[i ? 'lineTo' : 'moveTo'](hx[i % 6], hy[i % 6]); ctx.stroke();
+  ctx.strokeStyle = mix(C.d20dark, C.d20base, 0.5);
+  ctx.beginPath();
+  for (let i = 0; i < 3; i++) for (let k = -1; k <= 1; k++) { const h = (2 * i + k + 6) % 6; ctx.moveTo(tx[i], ty[i]); ctx.lineTo(hx[h], hy[h]); }
+  ctx.stroke();
+  ctx.strokeStyle = mix(C.d20light, C.white, 0.4);
+  ctx.beginPath(); for (let i = 0; i <= 3; i++) ctx[i ? 'lineTo' : 'moveTo'](tx[i % 3], ty[i % 3]); ctx.stroke();
+  ctx.font = `800 ${Math.round(size * 0.2)}px system-ui,sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const y = cy + R * 0.08;
+  ctx.fillStyle = C.d20dark; ctx.fillText(value, cx + 2, y + 2);
+  ctx.fillStyle = value === 20 ? C.gold : value === 1 ? C.red : C.white; ctx.fillText(value, cx, y);
+}
+
+function drawShadow(d) {
+  const c = mix(C.shadow, C.bg, d.height * 0.6), off = 6 + d.height * 38;
+  const x = d.drawX + off * 0.6, y = d.drawY + d.height * 36 + off;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 14 + d.height * 20;
+  if (isD20()) disc(x, y, d.size * 0.47, c);
+  else fillRoundSquare(x, y, d.size, d.size * 0.17, d.angle, c);
+  ctx.restore();
+}
+
+function text(s, x, y, px, col, weight = 700, align = 'center') {
+  ctx.font = `${weight} ${px}px system-ui,-apple-system,sans-serif`;
+  ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = col; ctx.fillText(s, x, y);
+}
+
+function drawBattery(now) {
+  if (!battery) return;
+  const w = 48, h = 24, x = 480 - 27 - w, y = 20;
+  const pct = Math.round(battery.level * 100), charging = battery.charging;
+  let fill = pct > 50 ? C.green : pct > 20 ? C.yellow : C.red, frame = '#969aa5';
+  if (pct <= 10 && !charging) { const p = 0.5 + 0.5 * Math.sin(now * 0.006); fill = mix('#5a0a0a', C.red, p); frame = mix(frame, C.red, p); }
+  ctx.lineWidth = 2; ctx.strokeStyle = frame;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 7) : ctx.rect(x + 1, y + 1, w - 2, h - 2); ctx.stroke();
+  ctx.fillStyle = frame; ctx.fillRect(x + w + 2, y + 7, 4, h - 14);
+  const iw = w - 8, fw = Math.max(3, iw * pct / 100);
+  ctx.fillStyle = charging ? C.green : fill; ctx.fillRect(x + 4, y + 4, fw, h - 8);
+  if (charging) {
+    const sweep = (now / 12) % (iw + 30) - 15;
+    const g = ctx.createLinearGradient(x + 4 + sweep - 9, 0, x + 4 + sweep + 9, 0);
+    g.addColorStop(0, 'rgba(220,255,230,0)'); g.addColorStop(0.5, 'rgba(220,255,230,.9)'); g.addColorStop(1, 'rgba(220,255,230,0)');
+    ctx.save(); ctx.beginPath(); ctx.rect(x + 4, y + 4, fw, h - 8); ctx.clip();
+    ctx.fillStyle = g; ctx.fillRect(x + 4 + sweep - 9, y + 4, 18, h - 8); ctx.restore();
+    const bx = x + w / 2, by = y + h / 2;
+    ctx.beginPath(); ctx.moveTo(bx + 2, by - 9); ctx.lineTo(bx - 5, by + 1); ctx.lineTo(bx, by + 1); ctx.lineTo(bx - 2, by + 9);
+    ctx.lineTo(bx + 5, by - 1); ctx.lineTo(bx, by - 1); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#143c1e'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fill();
+  }
+  text(pct + '%', x - 10, y + 18, 16, charging ? C.green : C.dim, 700, 'right');
+}
+
+function drawHeader(now) {
+  text(MODES[mode].label, 26, 38, 17, C.dim, 700, 'left');
+  if (!soundOn) {
+    const x = 26 + ctx.measureText(MODES[mode].label).width + 14, y = 22;
+    ctx.fillStyle = C.dim; ctx.fillRect(x, y + 5, 5, 8);
+    ctx.beginPath(); ctx.moveTo(x + 4, y + 9); ctx.lineTo(x + 12, y + 1); ctx.lineTo(x + 12, y + 17); ctx.fill();
+    ctx.strokeStyle = C.red; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(x + 16, y + 4); ctx.lineTo(x + 24, y + 14); ctx.moveTo(x + 24, y + 4); ctx.lineTo(x + 16, y + 14); ctx.stroke();
+  }
+  drawBattery(now);
+}
+
+function drawBottom(now) {
+  if (showHint) {
+    text(coarse ? 'tukni nebo zatres' : 'klikni, nebo podrz a zatres', 240, 398, 24, C.text);
+    text(coarse ? 'dole vyber pocet kostek' : 'mysi muzes kostky i chrastit', 240, 432, 16, C.dim);
+    return;
+  }
+  if (state === 'idle') {
+    const t = Math.min(1, (now - lastResult) / 350);
+    if (dice.length > 1) text('= ' + total(), 240, 404, 46, mix(C.white, C.gold, t), 800);
+    if (special()) {
+      let tag, col = C.gold;
+      if (isD20()) { const f = dice[0].finalFace; tag = f === 20 ? 'KRITICKY!' : 'smula...'; col = f === 20 ? C.gold : C.red; }
+      else tag = dice.length === 2 ? 'dvojice!' : 'trojice!';
+      text(tag, 240, dice.length > 1 ? 352 : 396, 24, mix(C.bg, col, t));
+    }
+  }
+  if (history.length) {
+    const items = history.slice(0, 7);
+    ctx.font = '700 22px system-ui,-apple-system,sans-serif';
+    const widths = items.map(h => ctx.measureText(String(h.total)).width);
+    let x = 240 - (widths.reduce((a, b) => a + b, 0) + 26 * (items.length - 1)) / 2;
+    items.forEach((h, i) => {
+      let c = h.special ? C.gold : C.text;
+      if (h.mode === 3 && h.total === 1) c = C.red;
+      c = mix(c, C.bg, i === 0 && state !== 'idle' ? 0.6 : i * 0.11 + (i ? 0.25 : 0));
+      text(String(h.total), x, 458, 22, c, 700, 'left');
+      x += widths[i];
+      if (i < items.length - 1) { disc(x + 13, 450, 2.2, C.faint); x += 26; }
+    });
+  }
+}
+
+function drawToast(now) {
+  if (now >= toastUntil) return;
+  const a = Math.min(1, (toastUntil - now) / 1300 * 4);
+  ctx.font = '700 22px system-ui,-apple-system,sans-serif';
+  const w = ctx.measureText(toast).width + 44, x = 240 - w / 2, y = 64;
+  ctx.globalAlpha = a;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, 44, 22) : ctx.rect(x, y, w, 44);
+  ctx.fillStyle = '#282a34'; ctx.fill(); ctx.strokeStyle = '#5a5e6e'; ctx.lineWidth = 1.5; ctx.stroke();
+  text(toast, 240, y + 30, 22, C.text);
+  ctx.globalAlpha = 1;
+}
+
+function render(now) {
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, W);
+  for (const d of dice) drawShadow(d);
+  const glow = state === 'idle' && isD20() && dice[0].finalFace === 20 ? 0.5 + 0.5 * Math.sin((now - lastResult) * 0.008) : 0;
+  for (const d of dice) {
+    const s = d.size * d.scale;
+    if (isD20()) drawD20(d.drawX, d.drawY, s, d.angle, d.face, glow);
+    else drawD6(d.drawX, d.drawY, s, d.angle, d.face);
+  }
+  const since = now - lastResult;
+  if (state === 'idle' && since < 600 && history.length && history[0].special) {
+    const t = since / 600;
+    ctx.strokeStyle = mix(isD20() && dice[0].finalFace === 1 ? C.red : C.gold, C.bg, t);
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(240, 228, 121 + t * 110, 0, Math.PI * 2); ctx.stroke();
+  }
+  drawHeader(now);
+  drawBottom(now);
+  drawToast(now);
+}
+
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!motionOn) shakeLevel *= drag ? 0.9 : 0.85;  // myš: bez pohybu chrastění utichá
+  if (state === 'shaking') updateShake(now, dt, motionOn && !drag);
+  else if (state === 'rolling') updateRoll(now);
+  render(now);
+  requestAnimationFrame(frame);
+}
+
+addEventListener('resize', fitCanvas);
+layoutDice();
+syncButtons();
+fitCanvas();
+countToHistory = false;
+startRoll(0.35, 0, -1, false);
+showHint = true;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

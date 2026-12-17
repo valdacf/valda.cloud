@@ -31,6 +31,7 @@ Sekce Open source představuje [Reviewer](https://github.com/cloudfieldcz/review
 | 🏰 | **[Wolfenstein 3D](web/games/wolfenstein-3d.html)** | Raycastingová střílečka z vlastního pohledu. Pocta klasice id Software z roku 1992. |
 | 🃏 | **[Sedma](web/games/sedma.html)** | Hospodská karetní klasika proti počítači. |
 | 🤡 | **[Žolík](web/games/zolik.html)** | Rodinná karetní legenda proti počítači — postupky, trojice, volitelná pravidla. |
+| 🎲 | **[Kostka](web/games/kostka.html)** | D6 i D20 — ťukni nebo zatřes telefonem. Webová verze [firmwaru pro ESP32-S3 s AMOLED](https://github.com/valdacf/gamecube). |
 
 ## Knihy
 
