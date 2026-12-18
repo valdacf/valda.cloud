@@ -15,7 +15,7 @@ Favicon je průhledné bílé V s černým obrysem a indigovým detailem. Zdroj 
 
 Albert má vlastní sekci na úvodu a [případovou studii s patentem](web/projekty/albert/).
 
-Sekce Open source představuje [Reviewer](https://github.com/cloudfieldcz/reviewer) a [Shieldoo Gate](https://github.com/cloudfieldcz/shieldoo-gate), včetně odkazů na veřejný kód.
+Sekce Open source představuje [Reviewer](https://github.com/cloudfieldcz/reviewer), [Shieldoo Gate](https://github.com/cloudfieldcz/shieldoo-gate) a [Kvíz](https://github.com/valdacf/kviz), včetně odkazů na veřejný kód.
 
 ## Hry
 
@@ -32,6 +32,7 @@ Sekce Open source představuje [Reviewer](https://github.com/cloudfieldcz/review
 | 🃏 | **[Sedma](web/games/sedma.html)** | Hospodská karetní klasika proti počítači. |
 | 🤡 | **[Žolík](web/games/zolik.html)** | Rodinná karetní legenda proti počítači — postupky, trojice, volitelná pravidla. |
 | 🎲 | **[Kostka](web/games/kostka.html)** | D6 i D20 — ťukni nebo zatřes telefonem. Webová verze [firmwaru pro ESP32-S3 s AMOLED](https://github.com/valdacf/gamecube). |
+| ❓ | **[Kvíz](https://github.com/valdacf/kviz)** | Party kvíz pro jednu místnost — otázky na TV, odpovědi mobilem přes QR kód. Kód pod licencí MIT, hra neběží na tomto webu. |
 
 ## Knihy
 
